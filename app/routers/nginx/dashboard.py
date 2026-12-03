@@ -27,17 +27,18 @@ async def dashboard_page(
         environments = Environment.filter_prd(environments)
 
     # 获取最近更新的配置文件
-    recent_configs = (
-        db.query(NginxConfig).order_by(NginxConfig.updated_at.desc()).limit(5).all()
+    # 注意顺序：非超管必须「先按环境过滤、再取前 5 条」。
+    # 若先 limit 再过滤，一旦最近更新的几条恰好都是 PRD 环境的配置，
+    # 非超管就会看到「暂无配置数据」——而库里其实有大量他有权查看的配置。
+    recent_query = db.query(NginxConfig).join(
+        Environment, NginxConfig.environment == Environment.id
     )
-
-    # 如果不是超级用户，过滤掉PRD环境的配置
     if not current_user.is_superuser:
-        recent_configs = [
-            config
-            for config in recent_configs
-            if config.env and "PRD" not in config.env.name.upper()
-        ]
+        recent_query = recent_query.filter(~Environment.name.ilike("%PRD%"))
+
+    recent_configs = (
+        recent_query.order_by(NginxConfig.updated_at.desc()).limit(5).all()
+    )
 
     return templates.TemplateResponse(
         "dashboard.html",
